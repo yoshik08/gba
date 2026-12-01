@@ -35,3 +35,19 @@ node tests/qa/perf.mjs         # 60 fps under CPU throttling, input latency, scr
 ```
 
 Set `BASE=http://localhost:4173` to point the suites at another port. Everything runs headless.
+
+`tests/qa/shots.mjs`, `views.mjs` and `library-views.mjs` take screenshots for visual review. Set `OUT=<dir>` for `shots.mjs`. The other two write to a hard-coded Windows path, so edit `out` before running them on another machine.
+
+## Deploy
+
+Vercel builds with `npm run build`, which copies the mGBA WASM core and runs `vite build` into `dist/`. The serverless functions in `api/` need:
+
+| Variable | Used for |
+| --- | --- |
+| `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` | Google sign-in |
+| `SESSION_SECRET` | Signing the session cookie |
+| `GOOGLE_SERVICE_ACCOUNT_JSON` | Service account that reads the ROMs (Drive read-only scope) |
+| `GBA_DRIVE_FOLDER_ID` | Drive folder that holds the ROMs. Share it with the service account |
+| `MONGODB_URI` | In-game saves and save states |
+
+To run against the real backend, put these in `.env.local` and run `npx vercel dev`. It uses `npm run dev`, which serves Vite with the cross-origin isolation headers the WASM core needs.
