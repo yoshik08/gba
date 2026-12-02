@@ -1,12 +1,62 @@
-# gba
+<p align="center">
+  <img src="public/icons/icon-192.png" width="96" alt="gba icon">
+</p>
 
-GBA emulator page for [yoshik.xyz/gba](https://yoshik.xyz/gba): mGBA compiled to WebAssembly, running in the browser.
+<h1 align="center">gba</h1>
 
-- Google login. ROMs are stored privately in Google Drive and streamed through the backend only (never public).
-- In-game saves and save states live in MongoDB, keyed by the user's Google account `sub`.
-- Installable (PWA). Games you've played, or downloaded from the details sheet, keep working offline. In-game saves made offline sync when you're back online.
+<p align="center">
+  <img alt="Runs in the browser" src="https://img.shields.io/badge/platform-browser%20%C2%B7%20PWA-f5f5f7?style=for-the-badge&labelColor=1c1c1e">
+  <img alt="mGBA in WebAssembly" src="https://img.shields.io/badge/core-mGBA%20WASM-f5f5f7?style=for-the-badge&labelColor=1c1c1e">
+  <img alt="Works offline" src="https://img.shields.io/badge/offline-yes-f5f5f7?style=for-the-badge&labelColor=1c1c1e">
+</p>
 
-## Local preview (no Google or Mongo needed)
+<p align="center">
+  <a href="https://yoshik.xyz/gba"><b>Open gba</b></a>
+  &nbsp;·&nbsp;
+  <a href="#features">Features</a>
+  &nbsp;·&nbsp;
+  <a href="#faq">FAQ</a>
+  &nbsp;·&nbsp;
+  <a href="#local-preview">Local preview</a>
+  &nbsp;·&nbsp;
+  <a href="#deploy">Deploy</a>
+</p>
+
+**gba is a Game Boy Advance emulator that runs in your browser,** at [yoshik.xyz/gba](https://yoshik.xyz/gba). It's mGBA compiled to WebAssembly, with a game library, cloud saves and save states behind a Google sign-in, and it keeps working offline once installed.
+
+<table>
+  <tr><td><b>Where</b></td><td><a href="https://yoshik.xyz/gba">yoshik.xyz/gba</a>, in any modern browser. Installable as an app (PWA)</td></tr>
+  <tr><td><b>Sign-in</b></td><td>Google</td></tr>
+  <tr><td><b>Games</b></td><td>The <code>.gba</code> files in a private Google Drive folder, streamed through the backend only, never public. No ROMs are included in this repo</td></tr>
+  <tr><td><b>Saves</b></td><td>In-game saves and save states are stored per Google account</td></tr>
+  <tr><td><b>Offline</b></td><td>Games you've played or downloaded keep working offline, and offline saves sync when you're back</td></tr>
+</table>
+
+## Features
+
+- **mGBA in the browser.** The real mGBA core, compiled to WebAssembly, with 2× fast-forward.
+- **A library** of the games in your Drive folder, with a details sheet for each.
+- **Cloud saves.** In-game saves and save states live in MongoDB, keyed by your Google account's `sub`, so they follow you between devices.
+- **Offline play.** Install it as an app. Games you've played, or downloaded from the details sheet, keep working offline. In-game saves made offline sync when you're back online.
+- **Phone and desktop.** On-screen touch controls, the keyboard, or a gamepad.
+
+## FAQ
+
+**Where do the games come from?**
+From one private Google Drive folder that the deployment points at. A service account reads it with Drive's read-only scope, and the backend streams each ROM to signed-in players. ROMs are never public, and this repo contains none.
+
+**Do my saves follow me to another device?**
+Yes. In-game saves and save states are stored in MongoDB against your Google account.
+
+**Can I play without internet?**
+Yes, for games you've already played or downloaded from the details sheet. Saves you make offline sync when you're back online.
+
+**Can I try it without Google or a database?**
+Yes. The [local preview](#local-preview) mocks the whole backend and signs you in as "Local Player".
+
+## Local preview
+
+No Google or MongoDB needed:
 
 ```
 npm install
@@ -14,13 +64,12 @@ npm run dev:local        # http://localhost:5173/gba  (Vite, hot reload)
 npm run preview:local    # production build at http://localhost:5173/gba
 ```
 
-`dev:local` runs Vite behind the same rewrites as `vercel.json`, with an in-process mock of `/gba/api/*`.
-You're signed in as "Local Player". Data lives in `.local/` (gitignored).
+`dev:local` runs Vite behind the same rewrites as `vercel.json`, with an in-process mock of `/gba/api/*`. You're signed in as "Local Player", and data lives in `.local/` (gitignored).
 
 - Put your own `.gba` files in `.local/roms/` to play them locally.
 - `.local/roms/Input Test.gba` is generated (`npm run test:rom`): a tiny ROM where the D-pad moves a square, A/B/L recolour it, A plays a tone, Start writes SRAM, and the top row shows a frame counter.
-- The mock lists a dozen well-known titles so the library looks real; they all load the test ROM.
-- Visit `/gba/api/auth/logout` to see the signed-out page, `/gba/api/auth/callback/google` to sign back in.
+- The mock lists a dozen well-known titles so the library looks real. They all load the test ROM.
+- Visit `/gba/api/auth/logout` to see the signed-out page, and `/gba/api/auth/callback/google` to sign back in.
 
 ## QA
 
@@ -51,3 +100,9 @@ Vercel builds with `npm run build`, which copies the mGBA WASM core and runs `vi
 | `MONGODB_URI` | In-game saves and save states |
 
 To run against the real backend, put these in `.env.local` and run `npx vercel dev`. It uses `npm run dev`, which serves Vite with the cross-origin isolation headers the WASM core needs.
+
+## Credits
+
+- Emulator core: [mGBA](https://mgba.io), via the [`@thenick775/mgba-wasm`](https://www.npmjs.com/package/@thenick775/mgba-wasm) build
+- Icons: [Phosphor](https://phosphoricons.com). Fonts: Archivo and Geist
+- Game Boy Advance is a trademark of Nintendo. This project isn't affiliated with Nintendo. Play only games you own.
