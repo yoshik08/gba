@@ -269,7 +269,12 @@ export function createInput({ emu, root, isBlocked = () => false, onFirstInput, 
   let padFF = false;
   function poll() {
     const pads = [...(navigator.getGamepads?.() || [])].filter(Boolean);
-    if (!pads.length) { polling = false; if (pad.size) { pad.clear(); commit(); } return; }
+    if (!pads.length) {
+      polling = false;
+      if (padFF) { padFF = false; onHotkey?.('PadFFUp'); } // a trigger held while unplugging would leave 2× on
+      if (pad.size) { pad.clear(); commit(); }
+      return;
+    }
     const p = pads[0];
     const now = new Set();
     for (const [i, name] of Object.entries(PAD_MAP)) if (p.buttons[i]?.pressed) now.add(name);

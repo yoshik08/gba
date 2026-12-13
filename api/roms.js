@@ -17,17 +17,23 @@ export default async function handler(req, res) {
   try {
     const drive = getDrive();
     const parent = folderId();
-    const response = await drive.files.list({
-      q: `'${parent}' in parents and trashed = false`,
-      fields: 'files(id, name, size)',
-      pageSize: 200,
-      supportsAllDrives: true,
-      includeItemsFromAllDrives: true,
-    });
+    // Drive returns at most one page per call; follow nextPageToken so big folders aren't cut off.
+    const all = [];
+    let pageToken;
+    do {
+      const response = await drive.files.list({
+        q: `'${parent}' in parents and trashed = false`,
+        fields: 'nextPageToken, files(id, name, size)',
+        pageSize: 1000,
+        pageToken,
+        supportsAllDrives: true,
+        includeItemsFromAllDrives: true,
+      });
+      all.push(...(response.data.files || []));
+      pageToken = response.data.nextPageToken;
+    } while (pageToken);
 
-    const files = (response.data.files || []).filter((file) =>
-      /\.gba$/i.test(file.name || '')
-    );
+    const files = all.filter((file) => /\.gba$/i.test(file.name || ''));
 
     const db = await getDatabase();
     const collection = db.collection('roms');

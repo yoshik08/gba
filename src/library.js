@@ -77,7 +77,13 @@ async function startLogin() {
   if (!configResponse.ok) throw new Error('Failed to fetch config');
   const config = await configResponse.json();
   const redirectUri = `${window.location.origin}/gba/api/auth/callback/google`;
+  // CSRF guard for the OAuth round trip: the callback only accepts a state matching this cookie,
+  // so nobody can finish a sign-in they started (and log this browser into their account).
+  const oauthState = crypto.randomUUID();
+  const secure = window.location.protocol === 'https:' ? '; Secure' : '';
+  document.cookie = `oauth_state=${oauthState}; Path=/gba/api/auth; Max-Age=600; SameSite=Lax${secure}`;
   const params = new URLSearchParams({
+    state: oauthState,
     client_id: config.googleClientId,
     redirect_uri: redirectUri,
     scope: 'openid email profile',

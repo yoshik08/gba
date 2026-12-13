@@ -54,7 +54,6 @@ let playedSinceState = false;
 let sramTimer = null;
 let fastForward = false;
 let holdFF = false;
-let romBytesCache = null;
 let saveEvents = 0;
 let frameEvents = 0;
 
@@ -206,6 +205,8 @@ async function pushSram({ keepalive = false } = {}) {
   sramTimer = null;
   const save = readSave();
   if (!save || !save.byteLength) return;
+  // pending until the cloud confirms, so a tab killed mid-upload still counts this copy as newest
+  updateRom(romId, { sramPending: true });
   await idbSet('sram', romId, save);
   try {
     await putGzip(`/gba/api/sram/${encodeURIComponent(romId)}`, save, { keepalive });
@@ -261,6 +262,7 @@ async function pushState({ manual = false } = {}) {
     emu.saveState(0);
     const data = readStateSlot(0);
     if (!data) return;
+    playedSinceState = false; // frames from here on belong to the next state
     // screenshot in the next task, so it doesn't stack onto the snapshot's frame
     await new Promise((r) => setTimeout(r, 0));
     const thumb = captureThumb();
@@ -279,12 +281,13 @@ async function pushState({ manual = false } = {}) {
     if (!res.ok) throw new Error(`HTTP ${res.status}`);
     const saved = await res.json().catch(() => ({}));
     if (thumb && saved.id) idbSet('thumbs', `${romId}:${saved.id}`, thumb).catch(() => {});
-    playedSinceState = false;
     updateRom(romId, { lastStateAt: Date.now() });
     if (manual) toast(`State saved · ${hhmm()}`);
     else setStatus(`Autosaved · ${hhmm()}`, 'ok');
   } catch {
-    if (manual) toast('Couldn’t reach the cloud. Saved on this device.', { kind: 'warn' });
+    playedSinceState = true; // retry on the next autosave
+    // save states only load from the cloud, so don't claim this one is usable
+    if (manual) toast('Couldn’t reach the cloud. State not saved.', { kind: 'warn' });
   } finally {
     stateBusy = false;
   }
@@ -309,11 +312,6 @@ async function loadRemoteState(stateId) {
 }
 
 // ------------------------------------------------------------------ cheats (unchanged format)
-function romGameCode() {
-  if (!romBytesCache || romBytesCache.length < 0xb0) return 'GAME';
-  return String.fromCharCode(...romBytesCache.slice(0xac, 0xb0));
-}
-
 function parseCheats(text) {
   const cheats = [];
   let n = 0;
@@ -347,8 +345,16 @@ function applyCheatText(text, { quiet = false } = {}) {
     if (!quiet) toast('No cheats entered', { kind: 'warn' });
     return;
   }
-  const body = cheats.map((c) => `[${c.name}]\ncodes=${c.codes.join(' ')}`).join('\n\n') + '\n';
-  const file = new File([body], `${romGameCode()}.cheats`, { type: 'text/plain' });
+  // mGBA's native cheats format: "# Name" opens a set, then one "XXXXXXXX YYYYYYYY" pair per line.
+  // (A file starting with "[" is parsed as EZ-Flash .cht instead, which loads every set disabled.)
+  const pairs = (codes) => {
+    const lines = [];
+    for (let i = 0; i < codes.length; i += 2) lines.push(codes.slice(i, i + 2).join(' '));
+    return lines;
+  };
+  const body = cheats.map((c) => `# ${c.name}\n${pairs(c.codes).join('\n')}`).join('\n') + '\n';
+  // mGBA autoloads <rom basename>.cheats, so the file must be named after the ROM file, not the game code.
+  const file = new File([body], romName.replace(/\.gba$/i, '.cheats'), { type: 'text/plain' });
   emu.uploadCheats(file, () => {
     let ok = false;
     try {
@@ -499,6 +505,7 @@ function startFromGesture() {
     }
     showOverlay(null);
     phase = 'playing';
+    if (document.hidden) pauseReasons.add('hidden'); // tab switched away while starting
     updateRom(romId, { lastPlayed: Date.now() });
     powerOn();
     applyRunState();
@@ -710,7 +717,8 @@ async function openCheats() {
     } catch {
       /* ignore */
     }
-    toast('Cheats cleared');
+    // the core can only add cheats, not drop loaded ones, so they stay on until the game restarts
+    toast('Cheats cleared · restart the game to turn them off');
   });
   bindSheet(sheet);
 }
@@ -840,17 +848,21 @@ async function init() {
   });
   const romBytes = await downloadRom();
   setProgress(100, 'Loading save');
-  romBytesCache = romBytes;
   romName = `${romId}.gba`;
   await upload(emu.uploadRom.bind(emu), asFile(romName, romBytes));
 
+  // This device's copy only wins when it has changes the cloud hasn't seen yet; otherwise the
+  // cloud copy is at least as new (another device may have saved since), so prefer it.
   let sram = await idbGet('sram', romId);
-  if (!sram) {
+  if (!sram || !romMeta(romId).sramPending) {
     try {
       const remote = await fetchBinary(`/gba/api/sram/${encodeURIComponent(romId)}`);
-      if (remote) sram = await gunzipBytes(remote);
+      if (remote) {
+        sram = await gunzipBytes(remote);
+        idbSet('sram', romId, sram).catch(() => {});
+      }
     } catch {
-      sram = null;
+      /* offline: keep this device's copy */
     }
   }
   if (sram && sram.byteLength) {

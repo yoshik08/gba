@@ -25,7 +25,6 @@ export default async function handler(req, res) {
       return;
     }
 
-    const size = parseInt(file.size, 10) || 0;
     const range = req.headers.range;
     const requestHeaders = {};
     if (range) requestHeaders.Range = range;
@@ -35,22 +34,27 @@ export default async function handler(req, res) {
       { responseType: 'stream', headers: requestHeaders }
     );
 
-    const status = response.status === 206 || range ? 206 : 200;
-    res.status(status);
+    // Mirror what Drive actually sent: if it ignored the Range and returned the whole file,
+    // answering 206 with a guessed Content-Range would describe the wrong bytes.
+    // gaxios 7 hands back a Headers object, so bracket access would always be undefined
+    const header = (name) => (typeof response.headers?.get === 'function'
+      ? response.headers.get(name)
+      : response.headers?.[name]);
+    const contentRange = header('content-range');
+    const contentLength = header('content-length');
+    const partial = response.status === 206 && contentRange;
+    res.status(partial ? 206 : 200);
     res.setHeader('Content-Type', 'application/octet-stream');
     res.setHeader('Accept-Ranges', 'bytes');
     res.setHeader('Cache-Control', 'private');
-    if (response.headers['content-range']) {
-      res.setHeader('Content-Range', response.headers['content-range']);
-    } else if (range && size) {
-      const parts = range.replace(/bytes=/i, '').split('-');
-      const start = parseInt(parts[0], 10) || 0;
-      const end = parts[1] ? parseInt(parts[1], 10) : size - 1;
-      res.setHeader('Content-Range', `bytes ${start}-${end}/${size}`);
-    }
-    if (response.headers['content-length']) {
-      res.setHeader('Content-Length', response.headers['content-length']);
-    }
+    if (partial) res.setHeader('Content-Range', contentRange);
+    // fetch decodes compressed bodies but keeps the compressed length, which would truncate the reply
+    if (contentLength && !header('content-encoding')) res.setHeader('Content-Length', contentLength);
+    // an error mid-stream would otherwise be unhandled and take the function down
+    response.data.on('error', () => {
+      console.error('Error streaming ROM');
+      res.destroy();
+    });
     response.data.pipe(res);
   } catch (error) {
     const status = error.response?.status;

@@ -33,8 +33,11 @@ async function withStore(store, mode, fn) {
     const tx = db.transaction(store, mode);
     const os = tx.objectStore(store);
     const req = fn(os);
-    req.onsuccess = () => resolve(req.result);
-    req.onerror = () => reject(req.error);
+    // Settle on the transaction, not the request: a write can succeed as a request and still
+    // fail to commit (QuotaExceededError aborts the transaction afterwards).
+    tx.oncomplete = () => resolve(req.result);
+    tx.onabort = () => reject(tx.error || req.error);
+    tx.onerror = () => reject(tx.error || req.error);
   });
 }
 
