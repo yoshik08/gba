@@ -140,6 +140,11 @@ const SOUNDS = {
     const c = audio(); if (!c) return;
     tone(c, { freq: 1320 * jitter(0.02), gain: 0.035, decay: 0.045, type: 'triangle' });
   },
+  // one box sliding past the next
+  tick() {
+    const c = audio(); if (!c) return;
+    burst(c, { gain: 0.045, decay: 0.012, band: 2100 * jitter(0.1), q: 1.6 });
+  },
   open() {
     const c = audio(); if (!c) return;
     burst(c, { gain: 0.03, decay: 0.14, band: 700, sweepTo: 2600, q: 0.8 });

@@ -1,5 +1,6 @@
-@import '@fontsource-variable/archivo/wdth.css';
-@import '@fontsource-variable/geist/index.css';
+/* Full: every letter stretches from 25% to 151%, and 1em is the height of a capital. */
+@font-face { font-family: Full; src: url('../fonts/full.woff2') format('woff2'); font-weight: 900; font-stretch: 25% 151%; font-display: block; }
+@font-face { font-family: Text; src: url('../fonts/text.woff2') format('woff2'); font-weight: 400 700; font-display: swap; }
 
 /*
   Backlit: true black, and the only light comes from the games.
@@ -24,14 +25,14 @@
   /* the active game's light, as an "r g b" triplet; JS swaps it */
   --glow: 132 140 255;
 
-  --font-display: 'Archivo Variable', 'Archivo', ui-sans-serif, system-ui, sans-serif;
-  --font-ui: 'Geist Variable', 'Geist', ui-sans-serif, system-ui, sans-serif;
+  --font-display: Full, ui-sans-serif, system-ui, sans-serif;
+  --font-ui: Text, ui-sans-serif, system-ui, sans-serif;
 
   --ease-out: cubic-bezier(0.23, 1, 0.32, 1);
   --ease-in-out: cubic-bezier(0.77, 0, 0.175, 1);
   --ease-drawer: cubic-bezier(0.32, 0.72, 0, 1);
 
-  --r-art: 12px;
+  --r-art: 5px;
   --r-panel: 20px;
 
   --safe-t: env(safe-area-inset-top, 0px);
@@ -56,7 +57,6 @@ html, body {
   font-family: var(--font-ui);
   font-size: 15px;
   line-height: 1.45;
-  font-feature-settings: 'ss01' on;
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
 }
@@ -178,10 +178,10 @@ dialog.sheet.is-open::backdrop { opacity: 1; transition: opacity 240ms ease; }
   margin: 0;
   flex: 1;
   font-family: var(--font-display);
-  font-stretch: 112%;
-  font-weight: 700;
-  font-size: 20px;
-  letter-spacing: -0.02em;
+  font-stretch: 100%;
+  font-weight: 900;
+  font-size: 17px;
+  line-height: 1.5;
 }
 .sheet-body { padding: 8px 22px calc(22px + var(--safe-b)); overflow: auto; overscroll-behavior: contain; }
 

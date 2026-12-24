@@ -228,7 +228,7 @@ await page.click('#back');
 await page.waitForURL(/\/gba\/?$/, { timeout: 8000 });
 await page.waitForSelector('.hero .hero-title', { timeout: 8000 });
 await sleep(1500);
-check('library hero = last played game', (await page.textContent('.hero .hero-title')).includes('Input Test'));
+check('library hero = last played game', (await page.getAttribute('.hero .hero-title', 'aria-label')) === 'Input Test');
 check('hero shows the save-state screenshot', await page.isVisible('.hero-shot'));
 
 const errors = logs.filter((l) => !/ScriptProcessorNode|favicon|status of 404/.test(l));

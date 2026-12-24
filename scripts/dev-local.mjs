@@ -15,7 +15,7 @@ import { createServer } from 'vite';
 import './copy-mgba.mjs';
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..');
-const LOCAL = join(root, '.local');
+const LOCAL = process.env.GBA_LOCAL || join(root, '.local'); // a folder of its own lets two test runs go side by side
 const ROMS = join(LOCAL, 'roms');
 const DATA = join(LOCAL, 'data');
 const port = parseInt(process.env.PORT || '5173', 10);

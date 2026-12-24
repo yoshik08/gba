@@ -20,7 +20,7 @@ export async function romId(context, title = 'Input Test') {
 }
 
 // Decode the test ROM's frame counter + square from a screenshot of the canvas element.
-export async function readFrame(page, selector = 'canvas') {
+export async function readFrame(page, selector = '#canvas') {
   const png = await page.locator(selector).first().screenshot({ animations: 'allow' });
   return page.evaluate(async (b64) => {
     const blob = await (await fetch(`data:image/png;base64,${b64}`)).blob();

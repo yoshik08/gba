@@ -18,8 +18,6 @@
   <link rel="stylesheet" href="/src/styles/library.css">
 </head>
 <body class="library-page">
-  <div class="ambient" aria-hidden="true"><i></i><i></i></div>
-
   <header class="top" id="top">
     <a class="wordmark" href="/gba" aria-label="GBA library">GBA</a>
     <div class="top-actions" id="top-actions" hidden>
@@ -36,23 +34,38 @@
   <main id="main">
     <!-- signed out -->
     <section class="welcome" id="signed-out" hidden>
-      <div class="welcome-screen" aria-hidden="true">
-        <div class="lcd lcd-boot">
-          <canvas id="boot-canvas"></canvas>
-        </div>
-      </div>
+      <video class="welcome-film" id="welcome-film" src="/demo/dusk-fox.mp4" muted loop playsinline autoplay preload="auto" aria-hidden="true" tabindex="-1"></video>
       <div class="welcome-copy">
-        <h1 class="welcome-title" id="welcome-title">Your Game Boy Advance library, in any browser.</h1>
-        <p class="welcome-sub">Games stream from your Google Drive. Saves follow you to every device, and downloaded games keep working offline.</p>
-        <div class="welcome-actions">
-          <button id="login-button" class="btn primary" type="button"></button>
+        <h1 class="welcome-title" id="welcome-title" data-text="Your Game Boy Advance in a browser tab" aria-label="Your Game Boy Advance in a browser tab"></h1>
+        <div class="welcome-row">
+          <p class="welcome-sub">Games stream from your own Google Drive. Saves follow you from device to device, and a downloaded game keeps working offline.</p>
+          <div class="welcome-actions">
+            <button id="login-button" class="btn primary" type="button"></button>
+            <a class="btn ghost" id="demo-button" href="/gba/play?demo">Play Dusk Fox, no sign-in</a>
+          </div>
         </div>
       </div>
     </section>
 
     <!-- signed in -->
     <section id="signed-in" hidden>
-      <section class="hero" id="hero" hidden></section>
+      <section class="deck hero" id="hero" hidden>
+        <canvas class="deck-bg" id="deck-bg" aria-hidden="true"></canvas>
+        <div class="deck-stage" id="shelf" tabindex="0" role="group" aria-label="Your games. Left and right arrows to browse, Enter to play."><i class="shelf-probe"></i></div>
+        <div class="deck-foot">
+          <h1 class="hero-title" id="hero-title" aria-live="polite"></h1>
+          <div class="hero-bar">
+            <div class="hero-where">
+              <div class="hero-shot" id="hero-shot" hidden><img alt="Where you left off"></div>
+              <p class="hero-facts num" id="hero-facts"></p>
+            </div>
+            <div class="hero-actions">
+              <button class="btn ghost" type="button" id="hero-more" data-hero-more>Saves and details</button>
+              <a class="btn primary" id="hero-play" href="/gba/play"></a>
+            </div>
+          </div>
+        </div>
+      </section>
 
       <section class="shelf" id="recent" hidden>
         <div class="section-head"><h2>Recently played</h2></div>
@@ -85,6 +98,8 @@
       </section>
     </section>
   </main>
+
+  <div id="curtain" aria-hidden="true"></div>
 
   <dialog class="sheet game-sheet" id="game-sheet" aria-labelledby="gs-title"></dialog>
   <dialog class="sheet" id="account-sheet" aria-labelledby="acct-title"></dialog>

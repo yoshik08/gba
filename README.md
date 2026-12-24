@@ -106,3 +106,10 @@ To run against the real backend, put these in `.env.local` and run `npx vercel d
 - Emulator core: [mGBA](https://mgba.io), via the [`@thenick775/mgba-wasm`](https://www.npmjs.com/package/@thenick775/mgba-wasm) build
 - Icons: [Phosphor](https://phosphoricons.com). Fonts: Archivo and Geist
 - Game Boy Advance is a trademark of Nintendo. This project isn't affiliated with Nintendo. Play only games you own.
+
+## The interface
+
+- **The shelf** (`src/shelf.js`): every game stands spine-out in the colour of its cover, and the picked one turns to face you. Arrow keys, drag, trackpad or a controller move it. Only the visible boxes exist in the page.
+- **Titles** (`src/lib/fit.js`) are stretched along the font's width axis until each line spans the page.
+- **Player:** six shell colours, LCD pixels, light from the running picture, and a cover that sharpens as the game downloads.
+- **Dusk Fox** (`public/demo/`) is a small homebrew game that runs at `/gba/play?demo` without an account. It never calls the API; its save states stay on the device.

@@ -124,7 +124,7 @@ export function toast(text, { kind = 'ok', ms = 1800 } = {}) {
   const el = document.createElement('div');
   el.className = `toast ${kind}`;
   el.innerHTML = `${icon(glyph)}<span></span>`;
-  el.querySelector('span').textContent = text;
+  el.lastElementChild.textContent = text;
   if (current) {
     const old = current;
     gsap.to(old, { opacity: 0, y: -6, filter: 'blur(4px)', duration: 0.14, onComplete: () => old.remove() });

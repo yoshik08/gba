@@ -1,8 +1,6 @@
 import { gsap } from 'gsap';
 import { ScrollTrigger } from 'gsap/ScrollTrigger';
 import { Flip } from 'gsap/Flip';
-import { SplitText } from 'gsap/SplitText';
-import { animate, createTimer } from 'animejs';
 import { idbDelete, idbGet, idbKeys, idbSet } from './idb.js';
 import { gzipBytes } from './gzip.js';
 import { icon } from './lib/icons.js';
@@ -13,9 +11,12 @@ import {
 import { hashColor, pixelReveal, reducedMotion, sampleColor } from './lib/art.js';
 import { closeSheet, openSheet, toast } from './lib/ui.js';
 import { haptic, sfx } from './lib/sfx.js';
+import { createBackdrop } from './lib/backdrop.js';
+import { fontReady, layoutTitle, setTitle } from './lib/fit.js';
+import { createShelf } from './shelf.js';
 import { registerServiceWorker } from './lib/pwa.js';
 
-gsap.registerPlugin(ScrollTrigger, Flip, SplitText);
+gsap.registerPlugin(ScrollTrigger, Flip);
 registerServiceWorker();
 
 const $ = (s, r = document) => r.querySelector(s);
@@ -41,7 +42,13 @@ const els = {
   filters: $('#filters'),
   gameSheet: $('#game-sheet'),
   accountSheet: $('#account-sheet'),
-  ambient: $$('.ambient i'),
+  shelf: $('#shelf'),
+  heroTitle: $('#hero-title'),
+  heroFacts: $('#hero-facts'),
+  heroShot: $('#hero-shot'),
+  heroPlay: $('#hero-play'),
+  heroMore: $('#hero-more'),
+  welcomeTitle: $('#welcome-title'),
 };
 
 $('#search-icon').innerHTML = icon('search');
@@ -172,18 +179,9 @@ function syncSummary() {
   setSync('synced', 'Drive synced');
 }
 
-// ---------------------------------------------------------------- ambient light
-let ambientIdx = 0;
-function setAmbient(color) {
-  if (!color) return;
-  const [a, b] = els.ambient;
-  const next = ambientIdx === 0 ? b : a;
-  const prev = ambientIdx === 0 ? a : b;
-  next.style.setProperty('--c', rgb(color));
-  next.classList.add('on');
-  prev.classList.remove('on');
-  ambientIdx = 1 - ambientIdx;
-  document.documentElement.style.setProperty('--glow', rgb(color));
+// the picked game's light: selection, focus, sheets
+function setGlow(color) {
+  if (color) document.documentElement.style.setProperty('--glow', rgb(color));
 }
 
 // ---------------------------------------------------------------- art
@@ -293,57 +291,185 @@ function attachTilt(el) {
   el.addEventListener('pointerleave', () => { rect = null; rx(0); ry(0); });
 }
 
-// ---------------------------------------------------------------- hero
-function renderHero(rom) {
-  if (!rom) { els.hero.hidden = true; return null; }
-  const m = romMeta(rom.id);
-  const fresh = !m.lastPlayed;
-  const { name, tags } = displayTitle(rom.title);
-  els.hero.hidden = false;
-  els.hero.innerHTML = `
-    <div class="hero-visual">
-      ${artMarkup(rom, { lazy: false })}
-      <div class="hero-shot" hidden><img alt="Where you left off"></div>
-    </div>
-    <div class="hero-copy">
-      <h1 class="hero-title">${esc(name)}</h1>
-      ${tags.length ? `<div class="hero-tags">${tags.map((t) => `<span class="tag">${esc(t)}</span>`).join('')}</div>` : ''}
-      <div class="hero-facts">
-        ${fresh ? `<span>${icon('drive')}In your Drive, not played yet</span>` : `<span>${icon('clock')}Played ${esc(ago(m.lastPlayed))}</span>`}
-        ${playtime(m.playMs) ? `<span>${esc(playtime(m.playMs))}</span>` : ''}
-      </div>
-      <div class="hero-actions">
-        <a class="btn primary" href="${playUrl(rom.id)}">${icon('play')}${fresh ? 'Play' : 'Continue'}</a>
-        <button class="btn ghost" type="button" data-hero-more>${icon('stack')}${fresh ? 'Details' : 'Saves'}</button>
-      </div>
-    </div>`;
-  els.hero.querySelector('[data-hero-more]').addEventListener('click', (e) => openGame(rom, els.hero, e.currentTarget));
-  setAmbient(m.color || hashColor(rom.title));
-  idbGet('thumbs', `${rom.id}:latest`).then((blob) => {
-    if (!blob) return;
-    const shot = els.hero.querySelector('.hero-shot');
-    shot.querySelector('img').src = URL.createObjectURL(blob);
-    shot.hidden = false;
-    if (!reducedMotion()) gsap.from(shot, { opacity: 0, y: 16, rotate: -2, duration: 0.6, ease: 'expo.out', delay: 0.55 });
-  }).catch(() => {});
-  return els.hero;
+// ---------------------------------------------------------------- the shelf
+const backdrop = createBackdrop($('#deck-bg'));
+let shelf = null;
+let onDeck = null; // the game facing you
+
+const coverSrc = (rom) => rom.coverUrl || `/gba/api/cover?title=${encodeURIComponent(rom.title)}`;
+
+function makeBox(rom) {
+  const { name } = displayTitle(rom.title);
+  const h = parseFloat(els.shelf.style.getPropertyValue('--h')) || 320;
+  const d = parseFloat(els.shelf.style.getPropertyValue('--d')) || 40;
+  const el = document.createElement('div');
+  el.className = 'box';
+  el.style.setProperty('--glow', rgb(romMeta(rom.id).color || hashColor(rom.title)));
+  const { cap, lines } = layoutTitle(name, { width: h * 0.86, height: d * 0.44, maxLines: 1 });
+  el.innerHTML = `
+    <div class="box-side"><b style="font-size:${cap.toFixed(1)}px;font-stretch:${lines[0]?.stretch.toFixed(1)}%">${esc(lines[0]?.text)}</b></div>
+    <div class="box-front"><img alt="" decoding="async" draggable="false" crossorigin="anonymous"></div>`;
+  const img = el.querySelector('img');
+  img.onload = () => {
+    const color = sampleColor(img);
+    if (color) {
+      el.style.setProperty('--glow', rgb(color));
+      if (rgb(romMeta(rom.id).color) !== rgb(color)) updateRom(rom.id, { color });
+    }
+    el.classList.add('has-art');
+    if (onDeck?.id === rom.id) light(rom);
+  };
+  img.onerror = () => {
+    img.remove();
+    const plate = document.createElement('div');
+    plate.className = 'box-plate';
+    el.querySelector('.box-front').append(plate);
+    setTitle(plate, name, { width: h * 0.84, height: h * 0.7, maxLines: 4 });
+    el.classList.add('has-art');
+    if (onDeck?.id === rom.id) light(rom);
+  };
+  img.src = coverSrc(rom);
+  return el;
 }
 
-function animateHero(rom) {
-  if (els.hero.hidden || !rom) return;
-  const visual = els.hero.querySelector('.hero-visual');
-  const title = els.hero.querySelector('.hero-title');
-  const rest = els.hero.querySelectorAll('.hero-tags, .hero-facts, .hero-actions');
-  hydrateArt(visual, rom, { reveal: true, delay: 120 }).then(() => {
-    const c = visual.querySelector('.art').style.getPropertyValue('--glow');
-    if (c) setAmbient(c.split(' ').map(Number));
+// the cover behind everything, once it has loaded
+let lightTimer = null;
+function light(rom) {
+  clearTimeout(lightTimer);
+  lightTimer = setTimeout(() => {
+    const el = shelf.box();
+    const img = el?.querySelector('img');
+    const color = romMeta(rom.id).color || hashColor(rom.title);
+    if (img?.complete && img.naturalWidth) backdrop.image(img);
+    else if (!img) backdrop.color(color);
+    setGlow(color);
+  }, 110);
+}
+
+function heroMeta(rom) {
+  const m = romMeta(rom.id);
+  const count = state.states.get(rom.id)?.length ?? m.stateCount;
+  const bits = [m.lastPlayed ? `Played ${ago(m.lastPlayed)}` : 'Not played yet'];
+  if (playtime(m.playMs)) bits.push(playtime(m.playMs));
+  if (count) bits.push(`${count} save state${count === 1 ? '' : 's'}`);
+  if (state.offline.has(rom.id)) bits.push('Downloaded');
+  els.heroFacts.innerHTML = bits.map((b) => `<span>${esc(b)}</span>`).join('');
+  els.heroPlay.innerHTML = `${icon('play')}${m.lastPlayed ? 'Continue' : 'Play'}`;
+}
+
+// the frame you left the game on, if it was played on this device
+let shotUrl = null;
+function heroShot(rom) {
+  els.heroShot.hidden = true;
+  if (shotUrl) { URL.revokeObjectURL(shotUrl); shotUrl = null; }
+  idbGet('thumbs', `${rom.id}:latest`).then((blob) => {
+    if (!blob || onDeck !== rom) return;
+    shotUrl = URL.createObjectURL(blob);
+    $('img', els.heroShot).src = shotUrl;
+    els.heroShot.hidden = false;
+  }).catch(() => {});
+}
+
+function fitHero() {
+  if (!onDeck) return [];
+  const w = els.heroTitle.clientWidth;
+  const vh = window.innerHeight;
+  const phone = window.innerWidth < 700;
+  return setTitle(els.heroTitle, displayTitle(onDeck.title).name, {
+    width: w, height: Math.min(phone ? 150 : 176, vh * (phone ? 0.17 : 0.16)), maxLines: phone ? 3 : 2,
   });
-  if (reducedMotion()) return;
-  const split = SplitText.create(title, { type: 'lines', mask: 'lines', linesClass: 'line' });
-  const tl = gsap.timeline({ defaults: { ease: 'expo.out' } });
-  tl.from(visual, { opacity: 0, scale: 0.96, duration: 0.7 }, 0)
-    .from(split.lines, { yPercent: 105, duration: 0.8, stagger: 0.07 }, 0.08)
-    .from(rest, { opacity: 0, y: 14, duration: 0.6, stagger: 0.06 }, 0.3);
+}
+
+function showOnDeck(rom) {
+  const first = !onDeck;
+  onDeck = rom;
+  const lines = fitHero();
+  els.heroTitle.setAttribute('aria-label', displayTitle(rom.title).name);
+  els.heroPlay.href = playUrl(rom.id);
+  heroMeta(rom);
+  heroShot(rom);
+  light(rom);
+  if (state.online) queueStates(rom.id, () => { if (onDeck === rom) heroMeta(rom); });
+  if (!reducedMotion()) {
+    gsap.killTweensOf(lines);
+    gsap.fromTo(lines, { yPercent: 128 }, { yPercent: 0, duration: first ? 0.9 : 0.42, ease: 'expo.out', stagger: 0.05 });
+  }
+}
+
+// the box comes at you, the lights go down, the game starts
+let launching = false;
+function launch(rom, box) {
+  if (launching) return;
+  launching = true;
+  sfx('boot');
+  haptic(12);
+  const url = playUrl(rom.id);
+  if (reducedMotion() || !box) { window.location.href = url; return; }
+  const cover = $('.box-front', box);
+  gsap.timeline({ onComplete: () => { window.location.href = url; } })
+    .to(cover, { scale: 1.5, duration: 0.42, ease: 'power3.in' }, 0)
+    .to('.deck-foot, .top', { opacity: 0, duration: 0.2 }, 0)
+    .to('#curtain', { opacity: 1, duration: 0.3, ease: 'power2.in' }, 0.14);
+}
+window.addEventListener('pageshow', (e) => {
+  if (!e.persisted) return;
+  launching = false;
+  gsap.set('#curtain, .deck-foot, .top', { clearProps: 'opacity' });
+  gsap.set('.box-front', { clearProps: 'scale' });
+});
+
+function setupShelf() {
+  shelf = createShelf(els.shelf, {
+    makeBox,
+    onChange: showOnDeck,
+    onPick: launch,
+    onTick: () => { sfx('tick'); haptic(4); },
+  });
+  els.heroMore.addEventListener('click', (e) => { if (onDeck) openGame(onDeck, null, e.currentTarget); });
+  els.heroPlay.addEventListener('click', (e) => {
+    if (e.metaKey || e.ctrlKey || e.shiftKey || e.button) return;
+    e.preventDefault();
+    shelf.pick();
+  });
+  window.addEventListener('resize', fitHero);
+
+  const free = () => !document.querySelector('dialog[open]') && !/INPUT|TEXTAREA/.test(document.activeElement?.tagName || '')
+    && window.scrollY < window.innerHeight * 0.5;
+  window.addEventListener('keydown', (e) => {
+    if (!free() || e.metaKey || e.ctrlKey || e.altKey) return;
+    const el = document.activeElement;
+    const idle = !el || el === document.body || el === els.shelf;
+    if (e.key === 'ArrowRight') { e.preventDefault(); shelf.step(1); }
+    else if (e.key === 'ArrowLeft') { e.preventDefault(); shelf.step(-1); }
+    else if (idle && e.key === 'Home') { e.preventDefault(); shelf.go(0); }
+    else if (idle && e.key === 'End') { e.preventDefault(); shelf.go(state.roms.length - 1); }
+    else if (idle && (e.key === 'Enter' || e.key === ' ' && el === els.shelf)) { e.preventDefault(); shelf.pick(); }
+  });
+
+  // a controller works here too: sideways to browse, A to play, X or Y for details
+  let held = {}; let next = 0; let polling = false;
+  const poll = (t) => {
+    const pads = [...(navigator.getGamepads?.() || [])].filter(Boolean);
+    if (!pads.length) { polling = false; return; }
+    requestAnimationFrame(poll);
+    if (document.hidden || !document.hasFocus()) return;
+    const on = (i) => pads.some((p) => p.buttons[i]?.pressed);
+    const x = pads.reduce((v, p) => (Math.abs(p.axes[0] || 0) > 0.5 ? Math.sign(p.axes[0]) : v), 0);
+    const dir = on(15) || x > 0 ? 1 : on(14) || x < 0 ? -1 : 0;
+    const now = { a: on(0), info: on(2) || on(3), b: on(1), dir };
+    if (dir && free() && (dir !== held.dir || t > next)) {
+      next = t + (dir === held.dir ? 95 : 340);
+      shelf.step(dir);
+    }
+    const open = document.querySelector('dialog[open]');
+    if (now.a && !held.a && free()) shelf.pick();
+    if (now.info && !held.info && free() && onDeck) openGame(onDeck, null, els.heroMore);
+    if (now.b && !held.b && open) closeSheet(open);
+    held = now;
+  };
+  const start = () => { if (!polling) { polling = true; held = { a: true }; requestAnimationFrame(poll); } };
+  window.addEventListener('gamepadconnected', start);
+  if ([...(navigator.getGamepads?.() || [])].some(Boolean)) start();
 }
 
 // ---------------------------------------------------------------- recent shelf
@@ -424,7 +550,7 @@ function renderEmpty(shown) {
   els.empty.hidden = false;
   if (!state.roms.length) {
     els.empty.innerHTML = state.online
-      ? `<strong>Your shelf is empty</strong><p>Add .gba files to your games folder in Google Drive, then refresh.</p><button class="btn ghost small" type="button" data-refresh>${icon('refresh')}Refresh</button>`
+      ? `<strong>Your shelf is empty</strong><p>Add .gba files to your games folder in Google Drive, then refresh. Until then, there’s Dusk Fox.</p><button class="btn ghost small" type="button" data-refresh>${icon('refresh')}Refresh</button><a class="btn quiet small" href="/gba/play?demo">Play Dusk Fox</a>`
       : '<strong>Offline</strong><p>Connect once to load your library from Drive. Downloaded games stay playable afterwards.</p>';
     els.empty.querySelector('[data-refresh]')?.addEventListener('click', () => loadLibrary(true));
     return;
@@ -667,120 +793,36 @@ function avatarInner(u) {
   return esc((u.name || '?').trim().charAt(0).toUpperCase());
 }
 
-// ---------------------------------------------------------------- signed-out: the LCD boot
-const SHELLS = [
-  [118, 104, 255], // indigo
-  [255, 84, 170], // fuchsia
-  [94, 200, 255], // glacier
-  [255, 140, 64], // spice
-];
-const FONT = {
-  G: ['01110', '10001', '10000', '10111', '10001', '10001', '01111'],
-  B: ['11110', '10001', '10001', '11110', '10001', '10001', '11110'],
-  A: ['01110', '10001', '10001', '11111', '10001', '10001', '10001'],
-};
-
-function bootScreen(canvas) {
-  const COLS = 60; const ROWS = 40;
-  const g = canvas.getContext('2d');
-  const logo = new Set();
-  const S = 3; const gap = 3;
-  const word = 'GBA';
-  const wordW = word.length * 5 * S + (word.length - 1) * gap;
-  const ox = Math.floor((COLS - wordW) / 2); const oy = Math.floor((ROWS - 7 * S) / 2);
-  [...word].forEach((ch, li) => FONT[ch].forEach((row, y) => [...row].forEach((bit, x) => {
-    if (bit !== '1') return;
-    for (let dy = 0; dy < S; dy += 1) for (let dx = 0; dx < S; dx += 1) {
-      logo.add((oy + y * S + dy) * COLS + ox + li * (5 * S + gap) + x * S + dx);
-    }
-  })));
-  const cx = (COLS - 1) / 2; const cy = (ROWS - 1) / 2;
-  const maxD = Math.hypot(cx, cy);
-  const delay = new Float32Array(COLS * ROWS);
-  for (let y = 0; y < ROWS; y += 1) for (let x = 0; x < COLS; x += 1) {
-    delay[y * COLS + x] = Math.hypot(x - cx, y - cy) / maxD;
-  }
-  const s = { boot: reducedMotion() ? 1 : 0, logo: reducedMotion() ? 1 : 0, t: 0, px: -10, py: -10 };
-  let W = 0; let H = 0; let cell = 0;
-  const resize = () => {
-    const r = canvas.getBoundingClientRect();
-    const dpr = Math.min(2, window.devicePixelRatio || 1);
-    W = canvas.width = Math.round(r.width * dpr);
-    H = canvas.height = Math.round(r.height * dpr);
-    cell = W / COLS;
-    draw();
-  };
-  const outExpo = (x) => (x >= 1 ? 1 : 1 - 2 ** (-10 * x));
-  function draw() {
-    if (!W) return;
-    g.fillStyle = '#000';
-    g.fillRect(0, 0, W, H);
-    const size = cell * 0.78;
-    for (let y = 0; y < ROWS; y += 1) {
-      for (let x = 0; x < COLS; x += 1) {
-        const i = y * COLS + x;
-        const p = outExpo(Math.max(0, Math.min(1, (s.boot * 1.5 - delay[i] * 0.9) / 0.6)));
-        if (p <= 0.01) continue;
-        const isLogo = logo.has(i);
-        const v = (Math.sin(x * 0.16 + s.t * 0.9) + Math.sin(y * 0.21 - s.t * 0.7) + Math.sin((x + y) * 0.09 + s.t * 0.5)) / 3;
-        const d = Math.hypot(x - s.px, y - s.py);
-        const lift = Math.max(0, 1 - d / 9);
-        const k = ((v + 1) / 2) * (SHELLS.length - 1);
-        const a = SHELLS[Math.floor(k)]; const b = SHELLS[Math.min(SHELLS.length - 1, Math.floor(k) + 1)];
-        const f = k - Math.floor(k);
-        let r = a[0] + (b[0] - a[0]) * f; let gg = a[1] + (b[1] - a[1]) * f; let bb = a[2] + (b[2] - a[2]) * f;
-        let alpha = (0.3 + lift * 0.5) * p;
-        if (isLogo) {
-          const lp = outExpo(Math.max(0, Math.min(1, s.logo * 1.6 - (x / COLS) * 0.6)));
-          r += (255 - r) * lp; gg += (255 - gg) * lp; bb += (255 - bb) * lp;
-          alpha = Math.max(alpha, lp);
-        }
-        g.globalAlpha = alpha;
-        g.fillStyle = `rgb(${r | 0},${gg | 0},${bb | 0})`;
-        const sz = size * (0.4 + 0.6 * p);
-        g.fillRect(x * cell + (cell - sz) / 2, y * cell + (cell - sz) / 2, sz, sz);
-      }
-    }
-    g.globalAlpha = 1;
-  }
-  resize();
-  new ResizeObserver(resize).observe(canvas);
-  canvas.parentElement.addEventListener('pointermove', (e) => {
-    const r = canvas.getBoundingClientRect();
-    s.px = ((e.clientX - r.left) / r.width) * COLS;
-    s.py = ((e.clientY - r.top) / r.height) * ROWS;
-  });
-  canvas.parentElement.addEventListener('pointerleave', () => { s.px = -10; s.py = -10; });
-  if (reducedMotion()) { draw(); return; }
-  animate(s, { boot: 1, duration: 1300, ease: 'outQuad', onUpdate: draw });
-  animate(s, { logo: 1, duration: 700, delay: 750, ease: 'outQuad', onUpdate: draw });
-  // gentle idle shimmer at 30fps, paused whenever it can't be seen
-  let visible = true;
-  new IntersectionObserver(([e]) => { visible = e.isIntersecting; }).observe(canvas);
-  createTimer({
-    frameRate: 30,
-    onUpdate: (timer) => {
-      if (!visible || document.hidden) return;
-      s.t = timer.currentTime / 1000;
-      draw();
-    },
+// ---------------------------------------------------------------- signed out
+function fitWelcome() {
+  const w = els.welcomeTitle.clientWidth;
+  const phone = window.innerWidth < 700;
+  return setTitle(els.welcomeTitle, els.welcomeTitle.dataset.text, {
+    width: w, height: Math.min(window.innerHeight * (window.innerHeight < 520 ? 0.2 : phone ? 0.27 : 0.25), phone ? 240 : 300), maxLines: phone ? 4 : 2,
   });
 }
 
 function showSignedOut() {
   els.signedOut.hidden = false;
+  document.body.classList.add('is-out');
+  const lines = fitWelcome();
+  window.addEventListener('resize', fitWelcome);
+  const film = $('#welcome-film');
+  if (reducedMotion()) film.removeAttribute('autoplay');
+  else film.play?.().catch(() => {});
+  if (reducedMotion()) return;
+  gsap.timeline({ defaults: { ease: 'expo.out' } })
+    .from('.welcome-film', { opacity: 0, duration: 1.2, ease: 'power2.out' }, 0)
+    .from(lines, { yPercent: 128, duration: 1, stagger: 0.08 }, 0.15)
+    .from('.welcome-row > *', { opacity: 0, y: 14, duration: 0.7, stagger: 0.07 }, 0.5);
+}
+
+function bindSignIn() {
   els.login.innerHTML = `${icon('google')}Sign in with Google`;
   els.login.addEventListener('click', () => {
     sfx('tap');
     startLogin().catch(() => toast('Couldn’t start Google sign-in. Try again.', { kind: 'err' }));
   });
-  bootScreen($('#boot-canvas'));
-  if (reducedMotion()) return;
-  const split = SplitText.create('#welcome-title', { type: 'lines', mask: 'lines', linesClass: 'line' });
-  gsap.timeline({ defaults: { ease: 'expo.out' } })
-    .from('.welcome-screen', { opacity: 0, scale: 0.97, duration: 0.9 }, 0)
-    .from(split.lines, { yPercent: 105, duration: 0.9, stagger: 0.08 }, 0.25)
-    .from('.welcome-sub, .welcome-actions', { opacity: 0, y: 14, duration: 0.7, stagger: 0.08 }, 0.55);
 }
 
 // ---------------------------------------------------------------- load
@@ -815,41 +857,38 @@ async function loadLibrary(force = false) {
   state.offline = new Set(await idbKeys('roms').catch(() => []));
   syncSummary();
 
-  const recent = recentRoms(1).find((r) => state.roms.some((x) => x.id === r.id));
-  // the last game you played, or (first visit) a pick of the day from your shelf
-  const pool = state.roms;
-  const daily = pool.length ? pool[Math.floor(Date.now() / 86_400_000) % pool.length] : null;
-  const heroRom = (recent && state.roms.find((r) => r.id === recent.id)) || daily;
-  renderHero(heroRom);
-  const shelfTiles = renderRecent(heroRom?.id);
+  const list = [...state.roms].sort((a, b) => displayTitle(a.title).name.localeCompare(displayTitle(b.title).name));
+  const recent = recentRoms(50).find((r) => list.some((x) => x.id === r.id));
+  // open on the last game you played, or (first visit) a pick of the day
+  const at = recent ? list.findIndex((r) => r.id === recent.id) : list.length ? Math.floor(Date.now() / 86_400_000) % list.length : 0;
+  const first = els.hero.hidden;
+  els.hero.hidden = !list.length;
+  document.body.classList.toggle('no-deck', !list.length);
+  if (list.length) {
+    const keep = onDeck && list.findIndex((r) => r.id === onDeck.id);
+    shelf.set(list, keep >= 0 && keep !== null ? keep : at);
+    if (first && !reducedMotion()) gsap.from('#shelf', { opacity: 0, scale: 0.94, duration: 1, ease: 'expo.out', clearProps: 'transform,opacity' });
+  }
+  const shelfTiles = renderRecent(onDeck?.id);
   renderGrid();
-  animateHero(heroRom);
   shelfTiles.forEach((t, i) => {
     const rom = state.roms.find((r) => r.id === t.dataset.id);
     hydrateArt(t, rom, { delay: 200 + i * 60 });
   });
-  if (!reducedMotion() && shelfTiles.length) {
-    gsap.from(shelfTiles, { opacity: 0, x: 24, duration: 0.8, ease: 'expo.out', stagger: 0.05, delay: 0.25, clearProps: 'transform' });
-  }
-  if (!els.hero.hidden) return;
-  // no history yet: let the first card's colour light the page
-  const first = state.roms[0];
-  if (first) setAmbient(romMeta(first.id).color || hashColor(first.title));
 }
 
 async function init() {
   setupTopbar();
   const { user, online } = await me();
   state.online = online;
+  await fontReady();
   if (!user) {
     if (!online) {
-      els.signedOut.hidden = false;
-      $('#welcome-title').textContent = 'You’re offline';
-      $('.welcome-sub').textContent = 'Sign in needs a connection. Once you’re signed in, downloaded games work offline too.';
+      els.welcomeTitle.dataset.text = 'You’re offline';
+      els.welcomeTitle.setAttribute('aria-label', 'You’re offline');
+      $('.welcome-sub').textContent = 'Signing in needs a connection. Once you’re signed in, downloaded games work offline too.';
       $('.welcome-actions').hidden = true;
-      bootScreen($('#boot-canvas'));
-      return;
-    }
+    } else bindSignIn();
     showSignedOut();
     return;
   }
@@ -859,6 +898,7 @@ async function init() {
   els.avatar.innerHTML = avatarInner(user);
   els.signedIn.hidden = false;
   setupTools();
+  setupShelf();
   await loadLibrary();
   if (!reducedMotion()) gsap.from(els.topActions, { opacity: 0, duration: 0.5, ease: 'power2.out' });
 }

@@ -1,6 +1,6 @@
 // Visual review of the library: signed out, first visit, returning player, details sheet, account sheet.
 import { launch, BASE, collectLogs } from './lib.mjs';
-const out = 'C:/vibecoded/gba/.local/shots';
+const out = process.env.OUT || 'C:/vibecoded/gba/.local/shots';
 const { browser } = await launch();
 const sizes = { desktop: { width: 1440, height: 900 }, phone: { width: 390, height: 844, deviceScaleFactor: 2, isMobile: true, hasTouch: true } };
 const errors = [];

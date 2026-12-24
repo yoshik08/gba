@@ -44,7 +44,9 @@ $('.ff-icon').innerHTML = icon('ff');
 $('#paused-icon').innerHTML = icon('pause');
 
 const params = new URLSearchParams(window.location.search);
-const romId = params.get('id') || params.get('rom');
+// Dusk Fox, the little game that ships with the site: no account, nothing leaves this device.
+const demo = params.has('demo');
+const romId = demo ? 'dusk-fox' : params.get('id') || params.get('rom');
 const startStateId = params.get('state');
 
 let emu = null;
@@ -109,6 +111,7 @@ const hhmm = () => new Date().toLocaleTimeString(undefined, { hour: 'numeric', m
 
 // ------------------------------------------------------------------ network (same API as before)
 async function requireSession() {
+  if (demo) return true;
   try {
     const res = await fetch('/gba/api/me');
     if (!res.ok) {
@@ -138,11 +141,17 @@ async function fetchBinary(url) {
 }
 
 function setProgress(pct, label) {
+  drawCover(pct);
   els.meter.style.transform = `scaleX(${Math.max(0.02, pct / 100)})`;
   if (label) els.loadingLabel.textContent = label;
 }
 
 async function downloadRom() {
+  if (demo) {
+    const rom = await fetchBinary('/gba/demo/dusk-fox.bin');
+    if (!rom) throw new Error('Failed to fetch the game');
+    return rom;
+  }
   const cached = await idbGet('roms', romId);
   if (cached) return new Uint8Array(cached);
 
@@ -205,6 +214,7 @@ async function pushSram({ keepalive = false } = {}) {
   sramTimer = null;
   const save = readSave();
   if (!save || !save.byteLength) return;
+  if (demo) { await idbSet('sram', romId, save); return; }
   // pending until the cloud confirms, so a tab killed mid-upload still counts this copy as newest
   updateRom(romId, { sramPending: true });
   await idbSet('sram', romId, save);
@@ -268,6 +278,11 @@ async function pushState({ manual = false } = {}) {
     const thumb = captureThumb();
     await idbSet('states', `${romId}:latest`, data);
     if (thumb) idbSet('thumbs', `${romId}:latest`, thumb).catch(() => {});
+    if (demo) {
+      updateRom(romId, { lastStateAt: Date.now() });
+      if (manual) toast('State saved on this device');
+      return;
+    }
     const gz = await gzipBytes(data);
     const res = await fetch(`/gba/api/states/${encodeURIComponent(romId)}`, {
       method: 'POST',
@@ -294,6 +309,10 @@ async function pushState({ manual = false } = {}) {
 }
 
 async function fetchStates() {
+  if (demo) {
+    const at = romMeta(romId).lastStateAt;
+    return at ? [{ id: 'latest', createdAt: at }] : [];
+  }
   try {
     const res = await fetch(`/gba/api/states/${encodeURIComponent(romId)}`);
     if (!res.ok) return null;
@@ -304,9 +323,14 @@ async function fetchStates() {
 }
 
 async function loadRemoteState(stateId) {
-  const raw = await fetchBinary(`/gba/api/states/${encodeURIComponent(romId)}/${stateId}`);
-  if (!raw) return false;
-  const data = await gunzipBytes(raw);
+  let data;
+  if (demo) {
+    data = await idbGet('states', `${romId}:latest`);
+  } else {
+    const raw = await fetchBinary(`/gba/api/states/${encodeURIComponent(romId)}/${stateId}`);
+    if (raw) data = await gunzipBytes(raw);
+  }
+  if (!data) return false;
   await upload(emu.uploadSaveOrSaveState.bind(emu), asFile(stateName(0), data));
   return emu.loadState(0);
 }
@@ -438,6 +462,59 @@ function layout() {
   app.style.setProperty('--fb', `${fb}px`);
 }
 
+// ------------------------------------------------------------------ the look: shell, LCD, light
+const SHELLS = [['black', 'Black'], ['indigo', 'Indigo'], ['glacier', 'Glacier'], ['fuchsia', 'Fuchsia'], ['spice', 'Spice'], ['game', 'Cover colour']];
+
+function applyLook() {
+  const p = prefs();
+  const shell = SHELLS.some(([k]) => k === p.shell) ? p.shell : 'black';
+  document.body.dataset.shell = shell;
+  document.body.classList.toggle('lcd-on', !!p.lcd);
+  document.querySelector('meta[name="theme-color"]').content = getComputedStyle(document.body).getPropertyValue('--plastic').trim() || '#000000';
+}
+
+// The cover sharpens as the game comes down from Drive: a handful of fat pixels at first, all of it by the end.
+let coverImg = null;
+let coverStep = 0;
+function loadCover(rawTitle) {
+  const img = new Image();
+  img.onload = () => { coverImg = img; drawCover(coverPct); };
+  img.src = `/gba/api/cover?title=${encodeURIComponent(rawTitle)}`;
+}
+let coverPct = 0;
+function drawCover(pct) {
+  coverPct = pct;
+  if (!coverImg) return;
+  const w = Math.round(9 * 2 ** ((pct / 100) * 4.2));
+  if (w === coverStep) return;
+  coverStep = w;
+  const c = $('#loading-cover');
+  c.width = w; c.height = Math.round((w * 2) / 3);
+  const g = c.getContext('2d');
+  const s = Math.max(c.width / coverImg.naturalWidth, c.height / coverImg.naturalHeight);
+  const dw = coverImg.naturalWidth * s; const dh = coverImg.naturalHeight * s;
+  g.drawImage(coverImg, (c.width - dw) / 2, (c.height - dh) / 2, dw, dh);
+}
+
+// Light from the screen: a dozen samples a second of the running picture, spread soft and wide behind it.
+// The emulator draws with WebGL, which only keeps its last frame readable if asked to when it starts.
+const nativeGetContext = canvas.getContext.bind(canvas);
+canvas.getContext = (type, attrs) => nativeGetContext(type, { ...attrs, preserveDrawingBuffer: true });
+const glow = $('#screen-light');
+const glowCtx = glow.getContext('2d');
+let glowAt = 0;
+function screenLight(t) {
+  requestAnimationFrame(screenLight);
+  if (!running || document.hidden || t - glowAt < 80) return;
+  glowAt = t;
+  try {
+    glowCtx.globalAlpha = 0.3;
+    glowCtx.drawImage(canvas, 1, 1, glow.width - 2, glow.height - 2);
+    if (!glow.classList.contains('on')) glow.classList.add('on');
+  } catch { /* no light then */ }
+}
+if (!reducedMotion()) requestAnimationFrame(screenLight);
+
 // ------------------------------------------------------------------ overlays + juice
 function showOverlay(which) {
   for (const k of ['loading', 'start', 'paused', 'error']) els[k].hidden = k !== which;
@@ -568,8 +645,11 @@ async function openMenu() {
       <h3 class="group">Save states</h3>
       <div class="states" id="menu-states"><p class="muted">Loading…</p></div>
       <div class="sheet-actions"><button class="btn ghost" type="button" data-act="save" ${phase === 'playing' ? '' : 'disabled'}>${icon('save')}Save state now</button></div>
+      <h3 class="group">Shell</h3>
+      <div class="shells" role="radiogroup" aria-label="Shell colour">${SHELLS.map(([k, n]) => `<button type="button" role="radio" class="shell-dot" data-shell="${k}" aria-checked="${(p.shell || 'black') === k}" aria-label="${n}" title="${n}"></button>`).join('')}</div>
       <h3 class="group">Play</h3>
       <div class="menu-list">
+        <button class="row" type="button" role="switch" aria-checked="${!!p.lcd}" data-pref="lcd">${icon('eye')}<span>LCD pixels</span><i class="switch"></i></button>
         <button class="row" type="button" role="switch" aria-checked="${fastForward}" data-act="ff">${icon('ff')}<span>Fast forward <small>2×</small></span><i class="switch"></i></button>
         <button class="row" type="button" role="switch" aria-checked="${p.touchControls !== false}" data-pref="touchControls">${icon('hand')}<span>On-screen controls</span><i class="switch"></i></button>
         <button class="row" type="button" role="switch" aria-checked="${p.sound}" data-pref="sound">${icon('speaker')}<span>Button sounds</span><i class="switch"></i></button>
@@ -594,6 +674,13 @@ async function openMenu() {
     setPref(row.dataset.pref, on);
     sfx(on ? 'toggleOn' : 'toggleOff');
     if (row.dataset.pref === 'touchControls') { layout(); input?.remeasure(); }
+    if (row.dataset.pref === 'lcd') applyLook();
+  }));
+  sheet.querySelectorAll('.shell-dot').forEach((dot) => dot.addEventListener('click', () => {
+    sheet.querySelectorAll('.shell-dot').forEach((d) => d.setAttribute('aria-checked', String(d === dot)));
+    setPref('shell', dot.dataset.shell);
+    applyLook();
+    sfx('press');
   }));
   sheet.querySelector('[data-act="cheats"]').addEventListener('click', async () => { await closeSheet(sheet); openCheats(); });
   sheet.querySelector('[data-act="help"]').addEventListener('click', async () => { await closeSheet(sheet); openHelp(); });
@@ -751,11 +838,13 @@ function setupChrome() {
   const meta = romMeta(romId);
   const lib = cachedLibrary();
   const known = lib?.roms?.find((r) => r.id === romId);
-  const title = known ? displayTitle(known.title).name : '';
+  const title = demo ? 'Dusk Fox' : known ? displayTitle(known.title).name : '';
+  if (known) loadCover(known.title);
+  applyLook();
   $('#title').textContent = title || 'GBA';
   els.loadingTitle.textContent = title || 'Loading';
   document.title = title ? `${title} · GBA` : 'GBA';
-  const color = meta.color || (known ? hashColor(known.title) : null);
+  const color = demo ? [255, 128, 92] : meta.color || (known ? hashColor(known.title) : null);
   if (color) document.documentElement.style.setProperty('--glow', color.join(' '));
 
   els.back.addEventListener('click', (e) => {
@@ -854,7 +943,7 @@ async function init() {
   // This device's copy only wins when it has changes the cloud hasn't seen yet; otherwise the
   // cloud copy is at least as new (another device may have saved since), so prefer it.
   let sram = await idbGet('sram', romId);
-  if (!sram || !romMeta(romId).sramPending) {
+  if (!demo && (!sram || !romMeta(romId).sramPending)) {
     try {
       const remote = await fetchBinary(`/gba/api/sram/${encodeURIComponent(romId)}`);
       if (remote) {
