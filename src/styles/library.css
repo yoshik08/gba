@@ -640,3 +640,6 @@
   .welcome-row { margin-top: 16px; }
   .welcome-actions { display: flex; }
 }
+
+/* a search that leaves two games must not pull the page up from under them */
+.library { min-height: calc(100dvh - 64px); }

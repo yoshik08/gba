@@ -22,11 +22,13 @@
   <a href="#deploy">Deploy</a>
 </p>
 
+<p align="center"><a href="https://yoshik.xyz/gba"><img src="docs/shelf.webp" width="880" alt="A shelf of games; one is picked and starts, light spilling off the screen"></a></p>
+
 **gba is a Game Boy Advance emulator that runs in your browser,** at [yoshik.xyz/gba](https://yoshik.xyz/gba). It's mGBA compiled to WebAssembly, with a game library, cloud saves and save states behind a Google sign-in, and it keeps working offline once installed.
 
 <table>
   <tr><td><b>Where</b></td><td><a href="https://yoshik.xyz/gba">yoshik.xyz/gba</a>, in any modern browser. Installable as an app (PWA)</td></tr>
-  <tr><td><b>Sign-in</b></td><td>Google</td></tr>
+  <tr><td><b>Sign-in</b></td><td>Google. <a href="https://yoshik.xyz/gba/play?demo">Dusk Fox</a>, a small homebrew game, plays without one</td></tr>
   <tr><td><b>Games</b></td><td>The <code>.gba</code> files in a private Google Drive folder, streamed through the backend only, never public. No ROMs are included in this repo</td></tr>
   <tr><td><b>Saves</b></td><td>In-game saves and save states are stored per Google account</td></tr>
   <tr><td><b>Offline</b></td><td>Games you've played or downloaded keep working offline, and offline saves sync when you're back</td></tr>
@@ -35,10 +37,12 @@
 ## Features
 
 - **mGBA in the browser.** The real mGBA core, compiled to WebAssembly, with 2× fast-forward.
-- **A library** of the games in your Drive folder, with a details sheet for each.
+- **A shelf** of the games in your Drive folder. The picked box turns to face you; below it, everything in a grid with search.
 - **Cloud saves.** In-game saves and save states live in MongoDB, keyed by your Google account's `sub`, so they follow you between devices.
 - **Offline play.** Install it as an app. Games you've played, or downloaded from the details sheet, keep working offline. In-game saves made offline sync when you're back online.
 - **Phone and desktop.** On-screen touch controls, the keyboard, or a gamepad.
+
+<p align="center"><a href="https://yoshik.xyz/gba/play?demo"><img src="docs/phone.webp" width="360" alt="Dusk Fox on a phone, in an indigo shell"></a></p>
 
 ## FAQ
 
