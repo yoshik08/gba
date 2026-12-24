@@ -104,7 +104,7 @@ To run against the real backend, put these in `.env.local` and run `npx vercel d
 ## Credits
 
 - Emulator core: [mGBA](https://mgba.io), via the [`@thenick775/mgba-wasm`](https://www.npmjs.com/package/@thenick775/mgba-wasm) build
-- Icons: [Phosphor](https://phosphoricons.com). Fonts: Archivo and Geist
+- Icons: [Phosphor](https://phosphoricons.com). Fonts: cuts of Google Sans Flex
 - Game Boy Advance is a trademark of Nintendo. This project isn't affiliated with Nintendo. Play only games you own.
 
 ## The interface

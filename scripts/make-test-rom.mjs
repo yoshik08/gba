@@ -191,7 +191,7 @@ const tag = 'SRAM_V113';
 const tagAt = 0x800;
 for (let i = 0; i < tag.length; i += 1) rom[tagAt + i] = tag.charCodeAt(i);
 
-const out = process.argv[2] || join(dirname(fileURLToPath(import.meta.url)), '..', '.local', 'roms', 'Input Test.gba');
+const out = process.argv.slice(2).find((a) => !a.startsWith("--")) || join(dirname(fileURLToPath(import.meta.url)), '..', '.local', 'roms', 'Input Test.gba');
 await mkdir(dirname(out), { recursive: true });
 await writeFile(out, rom);
 console.log(`test ROM written: ${out} (${code.length} instructions)`);
